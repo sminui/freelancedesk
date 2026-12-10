@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreelanceDesk</title>
+<style>
+  body{font-family:system-ui,sans-serif;max-width:900px;margin:0 auto;padding:16px;background:#f5f6fa;color:#1d2030}
+  h1{margin:0 0 12px}
+  .card{background:#fff;border-radius:10px;padding:16px;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  input,textarea,select{font:inherit;padding:8px;border:1px solid #cfd3e0;border-radius:6px}
+  textarea{width:100%;box-sizing:border-box;min-height:80px}
+  button{font:inherit;padding:8px 14px;border:0;border-radius:6px;background:#4f46e5;color:#fff;cursor:pointer}
+  button:disabled{opacity:.6}
+  button.del{background:#dc2626}
+  .muted{color:#6b7280;font-size:14px}
+  .stage{display:flex;gap:8px;align-items:center;padding:4px 0}
+  .done{text-decoration:line-through;color:#9ca3af}
+  .ai{background:#eef2ff;border-radius:8px;padding:12px;margin-top:10px}
+  #msg{color:#b91c1c;min-height:20px;margin-bottom:8px}
+  .sum{display:flex;gap:24px}
+</style>
+</head>
+<body>
+<h1>FreelanceDesk</h1>
+<div class="card sum">
+  <div>Оплачено: <b id="paid">0 ₽</b></div>
+  <div>В работе и в ожидании: <b id="pending">0 ₽</b></div>
+</div>
+<div id="msg"></div>
+
+<form id="create" class="card">
+  <h3 style="margin-top:0">Новый заказ</h3>
+  <div class="row" style="margin-bottom:8px">
+    <input id="title" placeholder="Название" required style="flex:1">
+    <input id="rate" type="number" min="0" value="1000" style="width:110px"> ₽/ч
+  </div>
+  <textarea id="brief" placeholder="Вставьте ТЗ заказчика"></textarea>
+  <div style="margin-top:8px"><button type="submit">Создать заказ</button></div>
+</form>
+
+<div id="orders"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+const STATUS = {new:'Новый', in_progress:'В работе', delivered:'Сдан', paid:'Оплачен'};
+const money = n => n.toLocaleString('ru-RU') + ' ₽';
+
+async function api(path, method='GET', body){
+  const r = await fetch(path, {method, headers:{'Content-Type':'application/json'},
+    body: body ? JSON.stringify(body) : undefined});
+  if(!r.ok){
+    let d=''; try{ d=(await r.json()).detail }catch(e){}
+    throw new Error(typeof d==='string' && d ? d : 'Ошибка ' + r.status);
+  }
+  return r.status===204 ? null : r.json();
+}
+function el(tag, props={}, ...kids){
+  const e=document.createElement(tag); Object.assign(e, props); kids.forEach(k=>e.append(k)); return e;
+}
+async function act(fn){
+  try{ await fn(); await load(); }catch(e){ $('#msg').textContent=e.message; }
+}
+
+async function load(){
+  try{
+    $('#msg').textContent='';
+    const [orders,sum]=await Promise.all([api('/api/orders'),api('/api/summary')]);
+    $('#paid').textContent=money(sum.paid);
+    $('#pending').textContent=money(sum.pending);
+    const box=$('#orders'); box.replaceChildren();
+    if(!orders.length) box.append(el('p',{className:'muted',textContent:'Заказов пока нет'}));
+    orders.forEach(o=>box.append(card(o)));
+  }catch(e){ $('#msg').textContent=e.message; }
+}
+
+function card(o){
+  const c=el('div',{className:'card'});
+  const sel=el('select',{onchange:()=>act(()=>api('/api/orders/'+o.id,'PATCH',{status:sel.value}))});
+  Object.entries(STATUS).forEach(([k,v])=>sel.append(el('option',{value:k,textContent:v,selected:o.status===k})));
+  c.append(el('div',{className:'row'}, el('h3',{textContent:o.title,style:'margin:0;flex:1'}), sel));
+  c.append(el('p',{className:'muted',textContent:o.brief}));
+
+  o.stages.forEach(s=>{
+    const cb=el('input',{type:'checkbox',checked:s.status==='done',
+      onchange:()=>act(()=>api('/api/stages/'+s.id,'PATCH',{status:cb.checked?'done':'todo'}))});
+    c.append(el('div',{className:'stage'}, cb,
+      el('span',{className:s.status==='done'?'done':'',textContent:`${s.title} — ${s.hours} ч`})));
+  });
+  c.append(el('p',{innerHTML:'',textContent:`Итого: ${o.total_hours} ч × ${o.rate} ₽ = ${money(o.price)}`}));
+
+  const aiBox=el('div');
+  const btnAI=el('button',{textContent:'ИИ-разбор ТЗ',onclick:async()=>{
+    btnAI.disabled=true; btnAI.textContent='Думаю...';
+    try{ showAI(aiBox,o,await api(`/api/orders/${o.id}/analyze`,'POST')); }
+    catch(e){ $('#msg').textContent=e.message; }
+    btnAI.disabled=false; btnAI.textContent='ИИ-разбор ТЗ';
+  }});
+  const btnDel=el('button',{className:'del',textContent:'Удалить',onclick:()=>{
+    if(confirm('Удалить заказ?')) act(()=>api('/api/orders/'+o.id,'DELETE'));
+  }});
+  c.append(el('div',{className:'row'}, btnAI, btnDel), aiBox);
+  return c;
+}
+
+function showAI(box,o,r){
+  const a=r.analysis;
+  box.replaceChildren();
+  const w=el('div',{className:'ai'});
+  w.append(el('b',{textContent:`Предложение ИИ (модель: ${r.model||'—'})`}));
+  const ul=el('ul');
+  a.stages.forEach(s=>ul.append(el('li',{textContent:`${s.title} — ${s.hours} ч`})));
+  w.append(ul);
+  if(a.risks.length) w.append(el('p',{textContent:'Риски: '+a.risks.join('; ')}));
+  if(a.questions.length) w.append(el('p',{textContent:'Вопросы клиенту: '+a.questions.join('; ')}));
+  if(a.reply_draft) w.append(el('p',{textContent:'Черновик отклика: '+a.reply_draft}));
+  w.append(el('button',{textContent:'Принять этапы',
+    onclick:()=>act(()=>api(`/api/orders/${o.id}/apply/${r.generation_id}`,'POST'))}));
+  box.append(w);
+}
+
+$('#create').onsubmit=async ev=>{
+  ev.preventDefault();
+  await act(()=>api('/api/orders','POST',
+    {title:$('#title').value, brief:$('#brief').value, rate:+$('#rate').value}));
+  ev.target.reset();
+};
+load();
+</script>
+</body>
+</html>
