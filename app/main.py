@@ -179,3 +179,12 @@ def summary(db: Session = Depends(get_db)):
         else:
             pending += price
     return {"paid": paid, "pending": pending}
+
+
+from pathlib import Path
+from fastapi.responses import FileResponse
+
+
+@app.get("/", include_in_schema=False)
+def index():
+    return FileResponse(Path(__file__).parent / "static" / "index.html")
