@@ -26,4 +26,15 @@
 
 ## LLM
 
-Ключ задаётся только в .env (LLM_API_URL, LLM_API_KEY, LLM_MODEL), в репозиторий не попадает. В режиме LLM_MODE=mock возвращается заранее заданный ответ, он используется в тестах. Скриншоты в docs/screenshots сделаны в режиме mock.
+Ключ задаётся только в .env (LLM_API_URL, LLM_API_KEY, LLM_MODEL), в репозиторий не попадает. В режиме LLM_MODE=mock возвращается заранее заданный ответ, он используется в тестах. Скриншоты 00-07 сделаны в режиме mock, скриншоты 11-13 с llama3.1:8b (Ollama) в режиме live.
+
+## Настройка LLM (Ollama)
+
+Нужна локальная Ollama с моделью, например llama3.1:8b (ollama pull llama3.1:8b). В .env:
+
+    LLM_MODE=live
+    LLM_API_URL=http://localhost:11434/v1/chat/completions
+    LLM_API_KEY=
+    LLM_MODEL=llama3.1:8b
+
+Ключ для Ollama не нужен. Внутри Docker адрес будет http://host.docker.internal:11434/v1/chat/completions (не проверялось).
