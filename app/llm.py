@@ -25,8 +25,12 @@ SYSTEM = (
 )
 
 
+def build_user_message(brief: str, rate: int) -> str:
+    return f"Ставка исполнителя: {rate} руб/час.\n\nТЗ:\n{brief}"
+
+
 def build_prompt(brief: str, rate: int) -> str:
-    return f"{SYSTEM}\n\nСтавка исполнителя: {rate} руб/час.\n\nТЗ:\n{brief}"
+    return f"{SYSTEM}\n\n{build_user_message(brief, rate)}"
 
 
 def _extract_json(text: str) -> dict:
@@ -67,14 +71,24 @@ def analyze_brief(brief: str, rate: int) -> dict:
         url = os.getenv("LLM_API_URL")
         key = os.getenv("LLM_API_KEY")
         model = os.getenv("LLM_MODEL", "")
-        if not url or not key:
-            raise LLMError("LLM не настроен: задайте LLM_API_URL и LLM_API_KEY в .env")
+        if not url or not model:
+            raise LLMError("LLM не настроен: задайте LLM_API_URL и LLM_MODEL в .env")
+        headers = {"Authorization": f"Bearer {key}"} if key else {}
+        payload = {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": SYSTEM},
+                {"role": "user", "content": build_user_message(brief, rate)},
+            ],
+            "temperature": 0.2,
+            "response_format": {"type": "json_object"},
+        }
         try:
             r = httpx.post(
                 url,
-                headers={"Authorization": f"Bearer {key}"},
-                json={"model": model, "messages": [{"role": "user", "content": prompt}]},
-                timeout=60,
+                headers=headers,
+                json=payload,
+                timeout=float(os.getenv("LLM_TIMEOUT", "180")),
             )
             r.raise_for_status()
             data = r.json()
